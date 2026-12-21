@@ -196,6 +196,40 @@ describe 'iis_pool action' do
     chef_run
     expect(commands).to include(a_string_including(' add apppool /name:"ApiPool"', '/managedRuntimeVersion:'))
   end
+
+  context 'when configuring an existing pool with no managed code' do
+    recipe do
+      iis_pool 'ApiPool' do
+        no_managed_code true
+        action :config
+      end
+    end
+
+    stubs_for_provider do |provider|
+      next unless provider.new_resource.resource_name == :iis_pool
+
+      allow(provider).to receive(:iis_version).and_return(10.0)
+      allow(provider).to receive(:current_resource).and_return(provider.new_resource.dup.tap { |pool| pool.runtime_version runtime })
+    end
+
+    context 'with an empty runtime' do
+      let(:runtime) { '' }
+
+      it 'leaves the pool unchanged' do
+        chef_run
+        expect(commands).to be_empty
+      end
+    end
+
+    context 'with a managed runtime' do
+      let(:runtime) { '4.0' }
+
+      it 'clears the managed runtime' do
+        chef_run
+        expect(commands).to include(a_string_including('managedRuntimeVersion:'))
+      end
+    end
+  end
 end
 
 describe 'iis_http_acl actions' do
