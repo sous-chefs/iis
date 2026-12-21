@@ -8,6 +8,6 @@ description      'Installs/Configures Windows IIS'
 source_url       'https://github.com/sous-chefs/iis'
 issues_url       'https://github.com/sous-chefs/iis/issues'
 chef_version     '>= 16.0'
-version          '9.0.0'
+version          '9.0.1'
 
 supports 'windows'
