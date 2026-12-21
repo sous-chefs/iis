@@ -5,6 +5,13 @@ This file is used to list changes made in each version of the iis cookbook.
 Standardise files with files in sous-chefs/repo-management
 Standardise files with files in sous-chefs/repo-management
 
+## [9.0.1](https://github.com/sous-chefs/iis/compare/v9.0.0...v9.0.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* avoid reconfiguring pools with an empty managed runtime (closes [#543](https://github.com/sous-chefs/iis/issues/543)) ([0dc15b2](https://github.com/sous-chefs/iis/commit/0dc15b275fac8a700af7f10758d7ec5fd390c3e9))
+
 ## [9.0.0](https://github.com/sous-chefs/iis/compare/v8.2.9...v9.0.0) (2026-11-12)
 
 
