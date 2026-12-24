@@ -1,3 +1,3 @@
-# Example InSpec Profile
+# IIS application pool tests
 
-This example shows the implementation of an InSpec [profile](../../docs/profiles.rst).
+See the [InSpec application pool checks](controls/pool_spec.rb) for this suite.
