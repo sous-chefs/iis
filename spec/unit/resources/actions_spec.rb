@@ -10,8 +10,10 @@ RSpec.shared_context 'IIS command boundary' do
   let(:command_output) { proc { |_command| '' } }
   let(:command_status) { 0 }
 
+  let(:command_stderr) { '' }
+
   def command_result(command)
-    OpenStruct.new(stdout: command_output.call(command), stderr: '', exitstatus: command_status)
+    OpenStruct.new(stdout: command_output.call(command), stderr: command_stderr, exitstatus: command_status)
   end
 
   stubs_for_resource do |resource|
@@ -181,6 +183,46 @@ describe 'iis_vdir action' do
     chef_run
     expect(commands).to include(a_string_including(' add vdir /app.name:"Example/api"', '/path:"/assets"', '/physicalPath:"C:\\sites\\assets"'))
   end
+
+  context 'with a Windows no-match response' do
+    let(:command_status) { 1 }
+    let(:command_output) { proc { "<?xml version=\"1.0\"?>\r\n<appcmd>\r\n</appcmd>" } }
+
+    it 'creates the absent virtual directory' do
+      chef_run
+      expect(commands).to contain_exactly(a_string_including(' add vdir '))
+    end
+
+    context 'when AppCmd also reports a diagnostic' do
+      let(:command_stderr) { 'Access denied' }
+
+      it 'fails without changing IIS' do
+        expect { chef_run }.to raise_error(/lookup failed.*Access denied/)
+        expect(commands).to be_empty
+      end
+    end
+
+    ['<appcmd><VDIR /></appcmd>', '<appcmd>error</appcmd>'].each do |response|
+      context "with unexpected content #{response}" do
+        let(:command_output) { proc { response } }
+
+        it 'fails without changing IIS' do
+          expect { chef_run }.to raise_error(/Invalid AppCmd virtual directory response/)
+          expect(commands).to be_empty
+        end
+      end
+    end
+
+    context 'with another exit code' do
+      let(:command_status) { 5 }
+
+      it 'fails without changing IIS' do
+        expect { chef_run }.to raise_error(/lookup failed.*exit 5/)
+        expect(commands).to be_empty
+      end
+    end
+  end
+
   context 'with a Hebrew relative path in a nested application' do
     let(:command_output) do
       proc do |cmd|

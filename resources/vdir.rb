@@ -47,11 +47,19 @@ load_current_value do |desired|
   desired.physical_path = windows_cleanpath(desired.physical_path) unless desired.physical_path.to_s.empty?
   application_name desired.application_name
   path desired.path
-  cmd = shell_out!("#{appcmd} list vdir /app.name:\"#{application_name}\" /path:\"#{path}\" /config:* /xml")
+  cmd = shell_out("#{appcmd} list vdir /app.name:\"#{application_name}\" /path:\"#{path}\" /config:* /xml")
+  unless [0, 1].include?(cmd.exitstatus) && cmd.stderr.empty?
+    raise "AppCmd virtual directory lookup failed (exit #{cmd.exitstatus}): #{cmd.stderr}"
+  end
+
   doc = Document.new(cmd.stdout)
   raise 'Invalid AppCmd virtual directory response' unless doc.root&.name == 'appcmd'
 
   entries = doc.root.elements.to_a
+  # A filtered lookup with no matches returns status 1 and an empty XML envelope.
+  if cmd.exitstatus == 1 && !(entries.empty? && doc.root.texts.all? { |text| text.value.strip.empty? })
+    raise 'Invalid AppCmd virtual directory response'
+  end
   unless entries.empty? || (entries.one? && entries.first.name == 'VDIR')
     raise 'Invalid AppCmd virtual directory response'
   end
