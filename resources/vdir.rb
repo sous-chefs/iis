@@ -29,7 +29,11 @@ include IISCookbook::Helper
 include IISCookbook::Processors
 
 property :application_name, String, name_property: true
-property :path, String
+property :path, String, required: true, coerce: proc { |v|
+  raise ArgumentError, 'path must contain a virtual directory path' if v.empty?
+
+  v.start_with?('/') ? v : "/#{v}"
+}
 property :physical_path, String
 property :username, String
 property :password, String, sensitive: true
@@ -40,30 +44,32 @@ load_current_value do |desired|
   # Sanitize Application Name
   desired.application_name = application_cleanname(desired.application_name)
   # Sanitize Physical Path
-  desired.physical_path = windows_cleanpath(desired.physical_path) if desired.physical_path
+  desired.physical_path = windows_cleanpath(desired.physical_path) unless desired.physical_path.to_s.empty?
   application_name desired.application_name
   path desired.path
-  cmd = shell_out("#{appcmd} list vdir \"#{application_name.chomp('/') + path}\"")
-  Chef::Log.debug("#{desired} list vdir command output: #{cmd.stdout}")
+  cmd = shell_out("#{appcmd} list vdir /app.name:\"#{application_name}\" /path:\"#{path}\" /config:* /xml")
+  unless [0, 1].include?(cmd.exitstatus) && cmd.stderr.empty?
+    raise "AppCmd virtual directory lookup failed (exit #{cmd.exitstatus}): #{cmd.stderr}"
+  end
 
-  if cmd.stderr.empty?
-    # VDIR "Testfu Site/Content/Test"
-    result = cmd.stdout.match(/^VDIR\s\"#{Regexp.escape(application_name.chomp('/') + path)}\"/)
-    Chef::Log.debug("#{desired} current_resource match output: #{result}")
-    unless result.nil?
-      cmd = shell_out("#{appcmd} list vdir \"#{application_name.chomp('/') + path}\" /config:* /xml")
-      if cmd.stderr.empty?
-        xml = cmd.stdout
-        doc = Document.new(xml)
-        physical_path windows_cleanpath(value(doc.root, 'VDIR/@physicalPath'))
-        username value doc.root, 'VDIR/virtualDirectory/@userName'
-        password value doc.root, 'VDIR/virtualDirectory/@password'
-        logon_method value(doc.root, 'VDIR/virtualDirectory/@logonMethod').to_sym
-        allow_sub_dir_config bool(value(doc.root, 'VDIR/virtualDirectory/@allowSubDirConfig'))
-      end
-    end
-  else
-    Chef::Log.warn "Failed to run iis_vdir action :load_current_resource, #{cmd.stderr}"
+  doc = Document.new(cmd.stdout)
+  raise 'Invalid AppCmd virtual directory response' unless doc.root&.name == 'appcmd'
+
+  entries = doc.root.elements.to_a
+  # A filtered lookup with no matches returns status 1 and an empty XML envelope.
+  if cmd.exitstatus == 1 && !(entries.empty? && doc.root.texts.all? { |text| text.value.strip.empty? })
+    raise 'Invalid AppCmd virtual directory response'
+  end
+  unless entries.empty? || (entries.one? && entries.first.name == 'VDIR')
+    raise 'Invalid AppCmd virtual directory response'
+  end
+
+  if (vdir = entries.first)
+    physical_path windows_cleanpath(value(vdir, '@physicalPath'))
+    username value(vdir, 'virtualDirectory/@userName')
+    password value(vdir, 'virtualDirectory/@password')
+    logon_method value(vdir, 'virtualDirectory/@logonMethod').to_sym
+    allow_sub_dir_config bool(value(vdir, 'virtualDirectory/@allowSubDirConfig'))
   end
 end
 
@@ -71,6 +77,8 @@ action :add do
   if exists
     Chef::Log.debug("#{new_resource} virtual directory already exists - nothing to do")
   else
+    raise ArgumentError, 'physical_path is required to create a virtual directory' if new_resource.physical_path.to_s.empty?
+
     converge_by "Created the VDIR - \"#{new_resource}\"" do
       cmd = "#{appcmd} add vdir /app.name:\"#{vdir_identifier}\""
       cmd << " /path:\"#{new_resource.path}\""
@@ -78,7 +86,7 @@ action :add do
       cmd << " /userName:\"#{new_resource.username}\"" if new_resource.username
       cmd << " /password:\"#{new_resource.password}\"" if new_resource.password
       cmd << " /logonMethod:#{new_resource.logon_method}" if new_resource.logon_method
-      cmd << " /allowSubDirConfig:#{new_resource.allow_sub_dir_config}" if new_resource.allow_sub_dir_config
+      cmd << " /allowSubDirConfig:#{new_resource.allow_sub_dir_config}"
       cmd << ' /commit:\"MACHINE/WEBROOT/APPHOST\"'
 
       Chef::Log.debug(cmd)

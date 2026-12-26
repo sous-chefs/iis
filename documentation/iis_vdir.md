@@ -22,6 +22,10 @@ Allows easy management of IIS virtual directories (i.e. vdirs).
 | `logon_method`        |  Symbol, String | `:ClearText`| The method used to logon. For more information on these types, see [LogonUser Function](http://msdn2.microsoft.com/en-us/library/aa378184.aspx)|`:Interactive`, `:Batch`, `:Network`, `:ClearText` |
 | `allow_sub_dir_config`|  true, false    | `true`      | Boolean that specifies whether or not the Web server will look for configuration files located in the subdirectories of this virtual directory. Setting this to false can improve performance on servers with very large numbers of web.config files, but doing so prevents IIS configuration from being read in subdirectories. | |
 
+The directory path accepts Unicode and an optional leading slash, including under nested applications.
+Creation requires a physical path and applies an explicit `allow_sub_dir_config false` immediately.
+A failed or malformed IIS inventory response stops convergence before the directory is changed.
+
 ## Examples
 
 ```ruby

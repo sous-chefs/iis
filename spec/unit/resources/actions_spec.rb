@@ -10,8 +10,10 @@ RSpec.shared_context 'IIS command boundary' do
   let(:command_output) { proc { |_command| '' } }
   let(:command_status) { 0 }
 
+  let(:command_stderr) { '' }
+
   def command_result(command)
-    OpenStruct.new(stdout: command_output.call(command), stderr: '', exitstatus: command_status)
+    OpenStruct.new(stdout: command_output.call(command), stderr: command_stderr, exitstatus: command_status)
   end
 
   stubs_for_resource do |resource|
@@ -169,6 +171,7 @@ describe 'iis_vdir action' do
   platform 'windows', '2019'
   include_context 'IIS command boundary'
   step_into :iis_vdir
+  let(:command_output) { proc { '<appcmd />' } }
   recipe do
     iis_vdir 'Example/api' do
       path '/assets'
@@ -179,6 +182,130 @@ describe 'iis_vdir action' do
   it 'creates the virtual directory under the requested application' do
     chef_run
     expect(commands).to include(a_string_including(' add vdir /app.name:"Example/api"', '/path:"/assets"', '/physicalPath:"C:\\sites\\assets"'))
+  end
+
+  context 'with a Windows no-match response' do
+    let(:command_status) { 1 }
+    let(:command_output) { proc { "<?xml version=\"1.0\"?>\r\n<appcmd>\r\n</appcmd>" } }
+
+    it 'creates the absent virtual directory' do
+      chef_run
+      expect(commands).to contain_exactly(a_string_including(' add vdir '))
+    end
+
+    context 'when AppCmd also reports a diagnostic' do
+      let(:command_stderr) { 'Access denied' }
+
+      it 'fails without changing IIS' do
+        expect { chef_run }.to raise_error(/lookup failed.*Access denied/)
+        expect(commands).to be_empty
+      end
+    end
+
+    ['<appcmd><VDIR /></appcmd>', '<appcmd>error</appcmd>'].each do |response|
+      context "with unexpected content #{response}" do
+        let(:command_output) { proc { response } }
+
+        it 'fails without changing IIS' do
+          expect { chef_run }.to raise_error(/Invalid AppCmd virtual directory response/)
+          expect(commands).to be_empty
+        end
+      end
+    end
+
+    context 'with another exit code' do
+      let(:command_status) { 5 }
+
+      it 'fails without changing IIS' do
+        expect { chef_run }.to raise_error(/lookup failed.*exit 5/)
+        expect(commands).to be_empty
+      end
+    end
+  end
+
+  context 'with a Hebrew relative path in a nested application' do
+    let(:command_output) do
+      proc do |cmd|
+        if cmd.include?(' list ')
+          expect(cmd).to include('/app.name:"Example/api"', '/path:"/בדיקה"', '/xml')
+          '<appcmd><VDIR physicalPath="C:/assets"><virtualDirectory logonMethod="ClearText" allowSubDirConfig="false" /></VDIR></appcmd>'
+        end
+      end
+    end
+
+    recipe do
+      iis_vdir 'Example/api' do
+        path 'בדיקה'
+        action [:add, :delete]
+      end
+    end
+
+    it 'recognises the existing directory and deletes the same path' do
+      chef_run
+      expect(commands).to contain_exactly(end_with(' delete vdir "Example/api/בדיקה"'))
+    end
+  end
+
+  context 'with subdirectory configuration disabled' do
+    recipe do
+      iis_vdir 'Example' do
+        path 'assets'
+        physical_path 'C:/assets'
+        allow_sub_dir_config false
+      end
+    end
+
+    it 'passes false during creation' do
+      chef_run
+      expect(commands).to include(a_string_including('/allowSubDirConfig:false'))
+    end
+  end
+
+  context 'with an invalid inventory response' do
+    let(:command_output) { proc { '<error />' } }
+
+    it 'stops before attempting to create anything' do
+      expect { chef_run }.to raise_error(/Invalid AppCmd virtual directory response/)
+      expect(commands).to be_empty
+    end
+  end
+
+  ['<appcmd><ERROR /></appcmd>', '<appcmd><VDIR /><VDIR /></appcmd>', '<appcmd><VDIR /><ERROR /></appcmd>'].each do |inventory|
+    context "when inventory returns #{inventory}" do
+      let(:command_output) { proc { inventory } }
+
+      it 'rejects the inventory before changing the directory' do
+        expect { chef_run }.to raise_error(/Invalid AppCmd virtual directory response/)
+        expect(commands).to be_empty
+      end
+    end
+  end
+
+  context 'with an explicitly empty physical path' do
+    recipe do
+      iis_vdir 'Example' do
+        path '/assets'
+        physical_path ''
+      end
+    end
+
+    it 'rejects the empty path before creating a directory' do
+      expect { chef_run }.to raise_error(/physical_path is required/)
+      expect(commands).to be_empty
+    end
+  end
+
+  context 'without a physical path for a missing directory' do
+    recipe do
+      iis_vdir 'Example' do
+        path '/assets'
+      end
+    end
+
+    it 'reports the missing property before invoking the create command' do
+      expect { chef_run }.to raise_error(/physical_path is required/)
+      expect(commands).to be_empty
+    end
   end
 end
 
