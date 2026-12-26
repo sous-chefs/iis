@@ -90,3 +90,27 @@ iis_vdir 'Default Web Site/' do
   allow_sub_dir_config false
   action [:add, :config]
 end
+
+iis_vdir 'Create Hebrew virtual directory' do
+  application_name 'Default Web Site'
+  path '/בדיקה'
+  physical_path docroot
+end
+
+ruby_block 'Unexpected second creation of Hebrew virtual directory' do
+  block { raise 'An existing Hebrew virtual directory was added again' }
+  action :nothing
+end
+
+iis_vdir 'Converge existing Hebrew virtual directory' do
+  application_name 'Default Web Site'
+  path '/בדיקה'
+  physical_path docroot
+  notifies :run, 'ruby_block[Unexpected second creation of Hebrew virtual directory]', :immediately
+end
+
+iis_vdir 'Delete Hebrew virtual directory' do
+  application_name 'Default Web Site'
+  path '/בדיקה'
+  action :delete
+end

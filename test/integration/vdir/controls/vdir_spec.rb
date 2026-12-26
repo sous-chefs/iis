@@ -39,4 +39,13 @@ control 'iis-vdir-01' do
     it { should have_username('') }
     it { should have_password('') }
   end
+
+  describe powershell(<<~POWERSHELL) do
+    Import-Module WebAdministration
+    $path = '/' + (-join (0x05D1,0x05D3,0x05D9,0x05E7,0x05D4 | ForEach-Object { [char]$_ }))
+    @(Get-WebVirtualDirectory -Site 'Default Web Site' | Where-Object { $_.path -eq $path }).Count
+  POWERSHELL
+    its('exit_status') { should eq 0 }
+    its('stdout') { should match(/^0\s*$/) }
+  end
 end
